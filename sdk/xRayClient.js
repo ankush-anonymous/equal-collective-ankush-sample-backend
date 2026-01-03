@@ -31,9 +31,12 @@ class XRayClient {
   }
 
   async endExecution(executionId, status = "completed") {
-    // For now: just update via createExecution pattern or skip
-    // (You can add update route later)
-    return { executionId, status };
+    const res = await axios.patch(
+      `${BASE_URL}/executions/updateExecutionById/${executionId}`,
+      { status }
+    );
+
+    return res.data;
   }
 
   /* -----------------------------

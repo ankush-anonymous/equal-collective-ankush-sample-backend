@@ -1,32 +1,69 @@
+const categoryCatalog = require("../mock-data/categoryCatalog.mock");
+const llm = require("../mock-data/categorizationLlm.mock");
+const xray = require("../sdk/xRayClient");
+
 async function productCategorization() {
-  const attributes = ["wireless", "charger", "fast"];
+  let selectedCategory = null;
 
-  const candidates = [
-    "Mobile Accessories",
-    "Office Supplies",
-    "Computer Peripherals",
-  ];
+  try {
+    /* =====================================================
+       INPUT PRODUCT
+    ====================================================== */
+    const product = {
+      title: "Wireless Phone Charger",
+      description: "Fast wireless charging pad for smartphones",
+    };
 
-  const scores = {
-    "Mobile Accessories": 0.62,
-    "Office Supplies": 0.58,
-    "Computer Peripherals": 0.55,
-  };
+    /* =====================================================
+       STEP 1: EXTRACT ATTRIBUTES
+    ====================================================== */
+    const extraction = llm.extractAttributes(product);
 
-  // INTENTIONALLY WRONG
-  const selected = "Office Supplies";
+    /* =====================================================
+       STEP 2: MATCH CATEGORIES
+    ====================================================== */
+    const allCategories = categoryCatalog.getCategoryCandidates();
 
-  return {
-    pipeline: "product_categorization",
-    steps: [
-      { step: "extract_attributes", output: attributes },
-      { step: "match_categories", output: candidates },
-      { step: "score_categories", output: scores },
-      { step: "select_category", output: selected },
-    ],
-    final_category: selected,
-    confidence: scores[selected],
-  };
+    const matchedCategories = allCategories.filter((cat) =>
+      cat.signals.some((s) => extraction.attributes.includes(s))
+    );
+
+    /* =====================================================
+       STEP 3: RESOLVE AMBIGUITY
+    ====================================================== */
+    const resolvedCandidates = matchedCategories.filter(
+      (c) => c.id !== "CAT_OFFICE_SUPPLIES"
+    );
+
+    /* =====================================================
+       STEP 4: SCORE CATEGORIES
+    ====================================================== */
+    const scoredCategories = llm.scoreCategories(resolvedCandidates);
+    scoredCategories.sort((a, b) => b.score - a.score);
+
+    /* =====================================================
+       STEP 5: SELECT BEST CATEGORY
+    ====================================================== */
+    selectedCategory = scoredCategories[0];
+
+    /* =====================================================
+       END EXECUTION
+    ====================================================== */
+    await xray.endExecution(xray.executionId, "completed");
+
+    return {
+      pipeline: "product_categorization",
+      product,
+      assigned_category: {
+        id: selectedCategory.id,
+        name: selectedCategory.name,
+        confidence: selectedCategory.score,
+      },
+      note: "Miscategorization can be traced step-by-step using X-Ray execution steps",
+    };
+  } catch (error) {
+    throw error;
+  }
 }
 
 module.exports = productCategorization;
